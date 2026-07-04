@@ -1,0 +1,84 @@
+# ⚡ EnergyFlow-Tracker
+
+> Forecasting, anomaly detection, and actionable savings recommendations for household electricity consumption.
+
+[![Python](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Status](https://img.shields.io/badge/status-in%20development-yellow.svg)]()
+
+## Overview
+
+EnergyFlow-Tracker is an end-to-end analytics system for household energy consumption. It goes beyond simple forecasting by combining three components into a single decision-support pipeline:
+
+1. **Forecasting** — predicts short-term household power consumption using time series and ML models.
+2. **Anomaly Detection** — flags unusual consumption patterns (e.g. a malfunctioning appliance, a spike in usage) based on deviations from the forecast.
+3. **Recommendation Engine** — translates forecasts and detected patterns into concrete, actionable suggestions (e.g. shifting usage to off-peak hours).
+
+The project also incorporates external weather data, since temperature is one of the strongest drivers of household energy demand (heating/cooling load).
+
+## Why this project
+
+Most public "energy consumption" projects on GitHub stop at forecasting a single series. This project is intentionally built as a small **product**, not just a model: it produces something a household could actually act on, and documents the reasoning behind every modeling decision (see [docs/model-comparison.md](docs/model-comparison.md)).
+
+## Data Sources
+
+| Source | Description | Link |
+|---|---|---|
+| UCI Individual Household Electric Power Consumption | Minute-level power consumption for a single household in Sceaux, France (2006–2010) | [UCI ML Repository](https://archive.ics.uci.edu/dataset/235/individual+household+electric+power+consumption) |
+| Open-Meteo Historical Weather API | Free historical weather data (temperature, humidity) for the same location | [Open-Meteo](https://open-meteo.com/) |
+
+## Project Structure
+
+```
+EnergyFlow-Tracker/
+├── data/
+│   ├── raw/            # Original, immutable data
+│   ├── processed/      # Cleaned, merged, feature-engineered data
+│   └── external/       # Weather data pulled from external API
+├── src/
+│   ├── data/            # Data loading & preprocessing scripts
+│   ├── features/        # Feature engineering (lag, rolling, calendar features)
+│   ├── models/          # Model training, evaluation, anomaly detection, recommendations
+│   └── dashboard/       # Streamlit dashboard app
+├── notebooks/           # Exploratory analysis (EDA, prototyping)
+├── tests/                # Unit tests
+├── docs/                 # Extended documentation (model comparison, architecture)
+└── requirements.txt
+```
+
+## Roadmap
+
+- [x] Project scaffolding
+- [ ] Data ingestion & preprocessing pipeline
+- [ ] Weather data integration
+- [ ] Feature engineering (lag/rolling/calendar features)
+- [ ] Baseline forecasting model
+- [ ] Advanced forecasting model + comparison report
+- [ ] Anomaly detection layer
+- [ ] Recommendation engine
+- [ ] Interactive Streamlit dashboard
+- [ ] Deployment (Streamlit Community Cloud)
+
+## Getting Started
+
+```bash
+# Clone the repository
+git clone https://github.com/<your-username>/EnergyFlow-Tracker.git
+cd EnergyFlow-Tracker
+
+# Create a virtual environment
+python -m venv venv
+source venv/bin/activate  # on Windows: venv\Scripts\activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Download and preprocess the data
+python src/data/make_dataset.py
+python src/data/fetch_weather.py
+python src/data/preprocess.py
+```
+
+## License
+
+This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.

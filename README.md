@@ -49,9 +49,9 @@ EnergyFlow-Tracker/
 ## Roadmap
 
 - [x] Project scaffolding
-- [ ] Data ingestion & preprocessing pipeline
-- [ ] Weather data integration
-- [ ] Feature engineering (lag/rolling/calendar features)
+- [x] Data ingestion & preprocessing pipeline
+- [x] Weather data integration
+- [x] Feature engineering (lag/rolling/calendar features)
 - [ ] Baseline forecasting model
 - [ ] Advanced forecasting model + comparison report
 - [ ] Anomaly detection layer
@@ -77,6 +77,8 @@ pip install -r requirements.txt
 python src/data/make_dataset.py
 python src/data/fetch_weather.py
 python src/data/preprocess.py
+python src/data/merge.py
+python src/features/build_features.py
 ```
 
 ## License

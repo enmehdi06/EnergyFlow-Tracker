@@ -65,15 +65,9 @@ def load_raw_data(txt_path: Path = RAW_DIR / "household_power_consumption.txt") 
         txt_path,
         sep=";",
         na_values=["?"],
+        parse_dates={"datetime": ["Date", "Time"]},
         low_memory=False,
     )
-
-    #date and time to datetime
-    df['datetime'] = pd.to_datetime(df['Date'] + ' ' + df['Time'], format='mixed', dayfirst=True)
-
-    #removing extra columns
-    df = df.drop(['Date','Time'], axis=1)
-    
 
     df = df.set_index("datetime").sort_index()
 

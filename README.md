@@ -27,6 +27,17 @@ Most public "energy consumption" projects on GitHub stop at forecasting a single
 | UCI Individual Household Electric Power Consumption | Minute-level power consumption for a single household in Sceaux, France (2006–2010) | [UCI ML Repository](https://archive.ics.uci.edu/dataset/235/individual+household+electric+power+consumption) |
 | Open-Meteo Historical Weather API | Free historical weather data (temperature, humidity) for the same location | [Open-Meteo](https://open-meteo.com/) |
 
+## Results
+
+XGBoost (with lag, rolling, calendar, and weather features) reduces forecasting error by **~42%** compared to a seasonal-naive baseline on a chronological hold-out test set:
+
+| Model | MAE (kW) | RMSE (kW) |
+|---|---|---|
+| Seasonal Naive | 0.568 | 0.820 |
+| XGBoost | 0.328 | 0.474 |
+
+See [docs/model-comparison.md](docs/model-comparison.md) for the full comparison, including why each model was chosen and a discussion of metric limitations.
+
 ## Project Structure
 
 ```
@@ -52,10 +63,11 @@ EnergyFlow-Tracker/
 - [x] Data ingestion & preprocessing pipeline
 - [x] Weather data integration
 - [x] Feature engineering (lag/rolling/calendar features)
-- [ ] Baseline forecasting model
-- [ ] Advanced forecasting model + comparison report
-- [ ] Anomaly detection layer
-- [ ] Recommendation engine
+- [x] Baseline forecasting model (seasonal naive)
+- [x] Advanced forecasting model (XGBoost)
+- [x] Model comparison report filled in with real results
+- [x] Anomaly detection layer
+- [x] Recommendation engine
 - [ ] Interactive Streamlit dashboard
 - [ ] Deployment (Streamlit Community Cloud)
 
@@ -79,6 +91,12 @@ python src/data/fetch_weather.py
 python src/data/preprocess.py
 python src/data/merge.py
 python src/features/build_features.py
+
+# Train and evaluate models
+python src/models/baseline.py
+python src/models/train_xgboost.py
+python src/models/anomaly.py
+python src/models/recommend.py
 ```
 
 ## License

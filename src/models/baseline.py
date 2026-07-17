@@ -1,14 +1,6 @@
 """
 Seasonal naive baseline: predicts that consumption at time t equals
 consumption at time t - 168h (same hour, same day of week, one week ago).
-
-Why this is the right baseline (not a plain naive t-1h model):
-household energy consumption has a strong WEEKLY pattern (weekday routines
-vs weekend routines), so "same hour last week" is a much stronger naive
-predictor than "same hour last hour" or "same hour yesterday". Any model
-we build (ARIMA, Prophet, XGBoost) must beat THIS baseline to justify its
-added complexity -- if it can't, the extra complexity isn't earning its
-keep.
 """
 
 from pathlib import Path
@@ -25,10 +17,6 @@ SEASONAL_LAG_COL = f"{TARGET_COL}_lag_168h"
 
 
 def predict_seasonal_naive(df: pd.DataFrame) -> pd.Series:
-    """The lag_168h feature IS the seasonal naive prediction -- it was
-    already computed in build_features.py, so we simply reuse it rather
-    than recomputing the same shift here.
-    """
     if SEASONAL_LAG_COL not in df.columns:
         raise KeyError(
             f"{SEASONAL_LAG_COL} not found. Run src/features/build_features.py first."

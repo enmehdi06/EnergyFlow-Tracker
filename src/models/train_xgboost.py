@@ -1,9 +1,5 @@
 """
 Train an XGBoost regressor to forecast household power consumption.
-
-Feature columns used: everything in features.parquet except the target
-itself and the raw weather-adjacent columns that were only intermediate
-(none currently -- all engineered columns are valid features).
 """
 
 from pathlib import Path
@@ -20,10 +16,6 @@ MODELS_DIR = PROJECT_ROOT / "models"
 
 TARGET_COL = "Global_active_power"
 
-# Columns that must NOT be used as features: the target itself, and any
-# other raw sub-metering columns that are effectively other views of the
-# same target reading (including them would leak near-perfect information
-# about Global_active_power, since it's roughly their sum).
 LEAKY_COLS = [
     TARGET_COL,
     "Global_reactive_power",

@@ -3,12 +3,8 @@ Feature engineering for the energy consumption forecasting model.
 
 Three families of features are built:
 1. Calendar features    -- hour of day, day of week, month, weekend flag
-   (capture daily/weekly seasonality without needing a specialized model)
 2. Lag features          -- consumption at t-1h, t-24h, t-168h (1 week ago)
-   (the single strongest predictors for household energy: "what did this
-   household use at this same hour yesterday / last week")
 3. Rolling features      -- rolling mean/std over the last 24h
-   (capture recent trend, e.g. "has this household been using more than usual")
 
 Weather features (temperature_c, humidity_pct) are expected to already be
 present in the input from src/data/merge.py and are passed through unchanged.
@@ -30,7 +26,7 @@ ROLLING_WINDOW_HOURS = 24
 def add_calendar_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df["hour"] = df.index.hour
-    df["day_of_week"] = df.index.dayofweek  # 0 = Monday
+    df["day_of_week"] = df.index.dayofweek
     df["month"] = df.index.month
     df["is_weekend"] = (df["day_of_week"] >= 5).astype(int)
     return df
@@ -51,8 +47,6 @@ def add_rolling_features(
     window: int = ROLLING_WINDOW_HOURS,
 ) -> pd.DataFrame:
     df = df.copy()
-    # shift(1) first so the rolling window only uses past data, never the
-    # current row's own target value (avoids leaking the label into features)
     shifted = df[target_col].shift(1)
     df[f"{target_col}_rolling_mean_{window}h"] = shifted.rolling(window).mean()
     df[f"{target_col}_rolling_std_{window}h"] = shifted.rolling(window).std()
@@ -60,16 +54,11 @@ def add_rolling_features(
 
 
 def build_feature_set(df: pd.DataFrame, drop_na: bool = True) -> pd.DataFrame:
-    """Apply all feature engineering steps in sequence."""
     df = add_calendar_features(df)
     df = add_lag_features(df)
     df = add_rolling_features(df)
 
     if drop_na:
-        # Rows at the start of the series won't have full lag/rolling history
-        # (e.g. the first 168 hours can't have a lag_168h value). These rows
-        # are dropped rather than filled, since fabricating a week of fake
-        # history would bias early training data.
         before = len(df)
         df = df.dropna()
         print(f"Dropped {before - len(df)} rows without full lag/rolling history.")

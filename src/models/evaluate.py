@@ -1,10 +1,5 @@
 """
 Shared evaluation utilities for all forecasting models.
-
-Centralizing this logic matters because train/test splitting and metrics
-must be IDENTICAL across the baseline, XGBoost, and any future model --
-otherwise a model comparison is meaningless (each model would be scored
-on a different slice of data or with a different formula).
 """
 
 from dataclasses import dataclass
@@ -16,14 +11,7 @@ import pandas as pd
 def chronological_train_test_split(
     df: pd.DataFrame, test_size: float = 0.2
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Split a time-indexed DataFrame into train/test sets IN TIME ORDER.
-
-    A random split (e.g. sklearn's train_test_split with shuffle=True) is
-    wrong for time series: it would let the model "see the future" during
-    training (rows from later timestamps ending up in the training set
-    while earlier rows end up in test), which silently inflates accuracy
-    in a way that would not hold up in real deployment.
-    """
+    """Split a time-indexed DataFrame into train/test sets IN TIME ORDER."""
     if not df.index.is_monotonic_increasing:
         raise ValueError("DataFrame index must be sorted chronologically before splitting.")
 
@@ -44,15 +32,7 @@ class Metrics:
 
 
 def compute_metrics(y_true: pd.Series, y_pred: pd.Series) -> Metrics:
-    """Compute MAE, RMSE, and MAPE.
-
-    MAE is reported as the primary metric since it's directly interpretable
-    in kW (average error size), which matters when explaining results to
-    a non-technical audience. RMSE is included since it penalizes large
-    errors (e.g. missed consumption spikes) more heavily than MAE. MAPE is
-    included for scale-independent comparison, with a small epsilon guard
-    against division by near-zero consumption values overnight.
-    """
+    """Compute MAE, RMSE, and MAPE."""
     y_true = np.asarray(y_true)
     y_pred = np.asarray(y_pred)
 

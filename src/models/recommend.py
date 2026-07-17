@@ -1,23 +1,5 @@
 """
 Rule-based recommendation engine.
-
-Approach: rule-based, not a black-box optimizer. This is a deliberate
-choice, not a shortcut -- recommendations that will actually influence a
-household's real behavior need to be auditable and explainable ("why is
-it telling me this?"), which a rule-based system gives for free. A more
-sophisticated optimization layer can be added later on top of validated
-rules, but the rules come first.
-
-Core idea:
-1. Learn the household's "typical" hourly consumption profile from the
-   TRAINING data (avoid leaking test-period behavior into what counts
-   as "typical").
-2. From that profile, identify peak hours (most expensive/loaded) and
-   off-peak hours (cheapest/least loaded).
-3. When the forecasting model flags a point where actual usage is a
-   POSITIVE anomaly (higher than expected) during a peak hour, generate
-   a concrete recommendation: shift flexible load to a specific
-   identified off-peak hour, with an estimated kWh impact.
 """
 
 from dataclasses import dataclass
@@ -32,16 +14,12 @@ TARGET_COL = "Global_active_power"
 
 
 def compute_hourly_profile(df: pd.DataFrame, target_col: str = TARGET_COL) -> pd.Series:
-    """Average consumption by hour-of-day (0-23), computed on TRAINING data only."""
     return df.groupby(df.index.hour)[target_col].mean()
 
 
 def identify_peak_offpeak_hours(
     profile: pd.Series, top_n: int = 3, bottom_n: int = 3
 ) -> tuple[list[int], list[int]]:
-    """Return (peak_hours, offpeak_hours) as lists of hour-of-day integers,
-    ranked by the household's own historical average consumption.
-    """
     sorted_hours = profile.sort_values(ascending=False)
     peak_hours = sorted_hours.index[:top_n].tolist()
     offpeak_hours = sorted_hours.index[-bottom_n:].tolist()
@@ -60,10 +38,6 @@ class Recommendation:
 
 
 def _nearest_offpeak_hour(current_hour: int, offpeak_hours: list[int]) -> int:
-    """Pick the off-peak hour with the smallest 'clock distance' from the
-    current hour (wrapping around midnight), so the suggestion is at least
-    plausibly close in time rather than an arbitrary off-peak slot.
-    """
     def clock_distance(h: int) -> int:
         diff = abs(h - current_hour)
         return min(diff, 24 - diff)
@@ -77,14 +51,6 @@ def generate_recommendations(
     peak_hours: list[int],
     offpeak_hours: list[int],
 ) -> list[Recommendation]:
-    """anomalies_df must have columns: actual, is_anomaly (from anomaly.py output),
-    indexed by timestamp.
-
-    Only POSITIVE anomalies (actual > predicted, i.e. unexpectedly high usage)
-    occurring during a peak hour generate a recommendation -- a negative
-    anomaly (unexpectedly low usage) or an anomaly outside peak hours has
-    nothing useful to suggest shifting.
-    """
     recommendations = []
 
     flagged = anomalies_df[anomalies_df["is_anomaly"]]
@@ -93,7 +59,7 @@ def generate_recommendations(
         if hour not in peak_hours:
             continue
         if row.get("residual", row["actual"] - row.get("predicted", row["actual"])) <= 0:
-            continue  # only recommend on unexpectedly HIGH usage
+            continue
 
         typical_kw = float(profile.loc[hour])
         offpeak_hour = _nearest_offpeak_hour(hour, offpeak_hours)
@@ -136,8 +102,6 @@ def run_recommendation_engine(save: bool = True) -> pd.DataFrame:
     features_df = pd.read_parquet(features_path)
     anomalies_df = pd.read_parquet(anomalies_path)
 
-    # Rebuild the same chronological train slice used everywhere else, so
-    # the "typical" profile reflects only what the model was trained on.
     from evaluate import chronological_train_test_split
 
     train_df, _ = chronological_train_test_split(features_df, test_size=0.2)

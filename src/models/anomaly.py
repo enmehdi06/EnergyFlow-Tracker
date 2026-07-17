@@ -1,22 +1,5 @@
 """
 Residual-based anomaly detection.
-
-Approach: use the trained XGBoost model's prediction error (residual =
-actual - predicted) as the anomaly signal, rather than thresholding raw
-consumption values directly.
-
-Why residual-based: a raw threshold like "flag anything above 3 kW" would
-constantly fire on ordinary evening cooking/heating hours and never fire
-on a genuinely unusual event during an already-high-usage period. The
-model already knows what's "expected" for this hour/day/temperature --
-so a large gap between what it expected and what actually happened is a
-much more meaningful anomaly signal than the raw value alone.
-
-The anomaly threshold is fit ONLY on the training set's residual
-distribution (mean + n_std * std), then applied to the test set. Fitting
-the threshold on the same data being flagged would be circular -- the
-threshold must represent "what does a normal prediction error look like
-in general," established independently of the specific points being judged.
 """
 
 from dataclasses import dataclass
@@ -37,13 +20,6 @@ DEFAULT_N_STD = 3.0
 
 
 def compute_residuals(y_true: pd.Series, y_pred: np.ndarray) -> pd.Series:
-    """residual = actual - predicted.
-
-    Positive residual -> actual usage was HIGHER than expected (e.g. an
-    appliance left running, unexpected extra load).
-    Negative residual -> actual usage was LOWER than expected (e.g. the
-    household was away when usage was predicted as normal).
-    """
     return pd.Series(np.asarray(y_true) - np.asarray(y_pred), index=y_true.index)
 
 
@@ -63,7 +39,6 @@ class ResidualThreshold:
 
 
 def fit_threshold(train_residuals: pd.Series, n_std: float = DEFAULT_N_STD) -> ResidualThreshold:
-    """Fit the anomaly threshold from TRAINING residuals only (see module docstring)."""
     return ResidualThreshold(
         mean=float(train_residuals.mean()),
         std=float(train_residuals.std()),
@@ -72,9 +47,6 @@ def fit_threshold(train_residuals: pd.Series, n_std: float = DEFAULT_N_STD) -> R
 
 
 def detect_anomalies(residuals: pd.Series, threshold: ResidualThreshold) -> pd.Series:
-    """Return a boolean Series: True where the residual falls outside the
-    normal range established by the threshold.
-    """
     return (residuals > threshold.upper_bound) | (residuals < threshold.lower_bound)
 
 
@@ -90,8 +62,6 @@ def run_anomaly_detection(save: bool = True) -> pd.DataFrame:
     df = pd.read_parquet(features_path)
     model = joblib.load(model_path)
 
-    # Import here (not at module top) so this module can still be imported
-    # and unit-tested without xgboost installed.
     from train_xgboost import get_feature_columns
 
     feature_cols = get_feature_columns(df)

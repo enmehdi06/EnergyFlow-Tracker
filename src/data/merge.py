@@ -32,12 +32,7 @@ def find_weather_file(external_dir: Path = EXTERNAL_DIR) -> Path:
 def merge_power_and_weather(
     power_df: pd.DataFrame, weather_df: pd.DataFrame
 ) -> pd.DataFrame:
-    """Left-join power data with weather data on the hourly timestamp index.
-
-    A left join (keeping all power timestamps) is used because the power
-    series is the primary signal we forecast; any small gaps in weather
-    coverage are then interpolated rather than dropping power data.
-    """
+    """Left-join power data with weather data on the hourly timestamp index."""
     merged = power_df.join(weather_df, how="left")
 
     weather_cols = [c for c in weather_df.columns if c in merged.columns]

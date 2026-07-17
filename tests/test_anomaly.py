@@ -17,11 +17,8 @@ def test_compute_residuals_sign_convention():
     y_true = pd.Series([5.0, 5.0, 5.0], index=idx)
     y_pred = np.array([3.0, 5.0, 7.0])
     residuals = compute_residuals(y_true, y_pred)
-    # actual higher than predicted -> positive residual
     assert residuals.iloc[0] == pytest.approx(2.0)
-    # exact match -> zero residual
     assert residuals.iloc[1] == pytest.approx(0.0)
-    # actual lower than predicted -> negative residual
     assert residuals.iloc[2] == pytest.approx(-2.0)
 
 
@@ -36,9 +33,8 @@ def test_fit_threshold_uses_mean_and_std():
 
 def test_detect_anomalies_flags_only_outliers():
     idx = pd.date_range("2020-01-01", periods=5, freq="1h")
-    # mean=0, std=1 roughly; index 4 is a big outlier
     residuals = pd.Series([0.1, -0.1, 0.2, -0.2, 10.0], index=idx)
-    threshold = fit_threshold(residuals.iloc[:4], n_std=3.0)  # fit on "normal" points only
+    threshold = fit_threshold(residuals.iloc[:4], n_std=3.0)
     flags = detect_anomalies(residuals, threshold)
     assert flags.iloc[4] == True  # noqa: E712
     assert flags.iloc[:4].sum() == 0

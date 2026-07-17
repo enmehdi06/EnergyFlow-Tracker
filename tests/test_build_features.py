@@ -32,13 +32,11 @@ def test_add_calendar_features_creates_expected_columns(sample_hourly_data):
 
 def test_add_lag_features_shifts_correctly(sample_hourly_data):
     result = add_lag_features(sample_hourly_data, lags=[1])
-    # value at lag_1h for row i should equal the raw value at row i-1
     assert result["Global_active_power_lag_1h"].iloc[5] == sample_hourly_data["Global_active_power"].iloc[4]
 
 
 def test_add_rolling_features_does_not_leak_current_row(sample_hourly_data):
     result = add_rolling_features(sample_hourly_data, window=3)
-    # rolling mean at row i must be computed from rows before i, never row i itself
     manual_mean = sample_hourly_data["Global_active_power"].iloc[7:10].mean()
     assert result["Global_active_power_rolling_mean_3h"].iloc[10] == pytest.approx(manual_mean)
 

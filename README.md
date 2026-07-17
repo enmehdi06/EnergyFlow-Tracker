@@ -38,6 +38,18 @@ XGBoost (with lag, rolling, calendar, and weather features) reduces forecasting 
 
 See [docs/model-comparison.md](docs/model-comparison.md) for the full comparison, including why each model was chosen and a discussion of metric limitations.
 
+## Dashboard
+
+The Streamlit dashboard (`src/dashboard/app.py`) brings the whole pipeline together in one view:
+- A full historical overview (the entire 2006-2010 dataset span, daily-resampled) with temperature overlaid, for context on the household's long-term consumption pattern
+- Live-computed baseline vs XGBoost metrics for the test period (never hardcoded, so they can't silently drift from the actual model)
+- An actual-vs-predicted consumption chart (test period) with anomalies marked
+- A filterable, date-ranged list of generated recommendations
+
+Note: the actual-vs-predicted chart, model metrics, and anomaly list are scoped to the held-out **test period** (the most recent ~20% of the dataset), since predictions and anomaly detection only exist there by design — the historical overview chart is the only section showing the full multi-year span.
+
+Data loading and computation logic lives in `src/dashboard/data_loader.py`, kept separate from the Streamlit UI code so it's unit-testable without Streamlit installed.
+
 ## Project Structure
 
 ```
@@ -49,11 +61,11 @@ EnergyFlow-Tracker/
 ├── src/
 │   ├── data/            # Data loading & preprocessing scripts
 │   ├── features/        # Feature engineering (lag, rolling, calendar features)
-│   ├── models/          # Model training, evaluation, anomaly detection, recommendations
-│   └── dashboard/       # Streamlit dashboard app
-├── notebooks/           # Exploratory analysis (EDA, prototyping)
-├── tests/                # Unit tests
-├── docs/                 # Extended documentation (model comparison, architecture)
+│   ├── models/           # Model training, evaluation, anomaly detection, recommendations
+│   └── dashboard/        # Streamlit dashboard app
+├── notebooks/            # Exploratory analysis (EDA, prototyping)
+├── tests/                 # Unit tests
+├── docs/                  # Extended documentation (model comparison, architecture)
 └── requirements.txt
 ```
 
@@ -68,7 +80,7 @@ EnergyFlow-Tracker/
 - [x] Model comparison report filled in with real results
 - [x] Anomaly detection layer
 - [x] Recommendation engine
-- [ ] Interactive Streamlit dashboard
+- [x] Interactive Streamlit dashboard
 - [ ] Deployment (Streamlit Community Cloud)
 
 ## Getting Started
@@ -97,6 +109,9 @@ python src/models/baseline.py
 python src/models/train_xgboost.py
 python src/models/anomaly.py
 python src/models/recommend.py
+
+# Launch the interactive dashboard
+streamlit run src/dashboard/app.py
 ```
 
 ## License

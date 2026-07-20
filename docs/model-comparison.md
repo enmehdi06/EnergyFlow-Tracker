@@ -2,9 +2,36 @@
 
 This document explains *why* each modeling choice was made, not just *what* was used.
 
+## Uncertainty Quantification
+
+Every model above outputs a single point prediction (e.g. "2.31 kW") with no indication of how much to trust it. `src/models/train_quantile.py` addresses this with a 90% prediction interval, using a single XGBoost model trained with the `reg:quantileerror` objective and three simultaneous quantile targets (0.05, 0.5, 0.95) — XGBoost ≥ 2.0 supports this as one multi-output model rather than requiring three separately-trained models.
+
+**Two metrics are reported, not one, because they trade off against each other**:
+- **Coverage**: the fraction of true test values that actually fall inside `[lower, upper]`. Should be close to the nominal 90%.
+- **Mean interval width**: the average size of the interval. A trivially wide interval could hit 100% coverage while being useless for decision-making — width measures whether the interval is actually informative.
+
+**Honest finding from initial testing**: on a synthetic dataset with similar structure to the real data, the model showed **73.7% coverage against a 90% target** — the intervals were somewhat overconfident (too narrow). This is a common and expected finding with quantile regression, not a bug: each quantile is fit independently, and without explicit calibration there's no guarantee the resulting interval hits its nominal coverage on held-out data. **Action if this recurs on the real project data**: check coverage on the actual test set before trusting the interval, and if it's significantly under target, either (a) widen the trained quantiles (e.g. use 0.025/0.975 instead of 0.05/0.95) or (b) apply post-hoc conformal calibration (shifting the interval bounds by a correction factor computed on a held-out calibration set) rather than assuming the raw quantile model output is already well-calibrated.
+
+Quantile crossing (the lower-bound prediction coming out higher than the upper-bound prediction for a given row, which can happen since quantiles are modeled somewhat independently) is detected and corrected before reporting results — see `run_training()` in `train_quantile.py`.
+
+Implementation: `src/models/train_quantile.py`, interval metrics in `src/models/evaluate.py` (`compute_interval_metrics`), tested in `tests/test_evaluate.py`.
+
+## Model Benchmark (Extended)
+
+Beyond XGBoost, three additional models are benchmarked on the exact same feature set and chronological train/test split (via `src/models/benchmark.py`, which is the single source of truth for this comparison — it runs every model in one place so results can never be assembled from separately-run, potentially inconsistent scripts):
+
+- **Random Forest**: a non-boosted tree ensemble, included as a sanity check — if XGBoost only marginally beats it, that tells us the gain is coming from "tree ensembles generally work well here," not specifically from gradient boosting.
+- **LightGBM**: the other dominant gradient-boosting library, often faster and sometimes more accurate on tabular data with many integer/categorical-like features (hour, day_of_week here).
+- **CatBoost**: designed to handle categorical-like features natively with less tuning; included to check whether its different internal handling of calendar features changes the result.
+- **LSTM was deliberately NOT benchmarked.** With ~4 years of single-household hourly data, the tabular/lag-based feature approach already captures most of the exploitable temporal structure (via the 1h/24h/168h lags and rolling stats), and LSTM would require a substantially different pipeline (windowing, different normalization, a deep learning framework) for an improvement that was assessed as unlikely given the data scale. This is a documented, deliberate scope decision, not an oversight.
+
+Run `python src/models/benchmark.py` to reproduce. Results are saved to `data/processed/benchmark_results.csv`.
+
+*(Fill in actual project-data benchmark numbers here once run — see the console output format from benchmark.py.)*
+
 ## Forecasting Models
 
-*(Results below are from the actual project data: UCI household, Sceaux France, hourly resampled, 20% chronological test split.)*
+*(Results below are from the ORIGINAL feature set — calendar + lag + rolling + raw temperature/humidity only. They predate the additional features described in "Feature Engineering (Extended)" below and will be superseded once the models are retrained on the extended feature set. Kept here as a historical baseline for comparison.)*
 
 | Model | MAE (kW) | RMSE (kW) | MAPE |
 |---|---|---|---|
@@ -21,6 +48,18 @@ This document explains *why* each modeling choice was made, not just *what* was 
 | ARIMA / SARIMA | Interpretable, well-understood theory, good for short univariate series | Struggles with multiple seasonalities (daily + weekly), doesn't use exogenous features easily | When interpretability matters more than raw accuracy |
 | Prophet | Handles multiple seasonalities and holidays out of the box, robust to missing data | Less accurate than gradient boosting on this type of data in practice, slower to tune | Quick, decent baseline with minimal feature engineering |
 | XGBoost (with lag/rolling/calendar/weather features) | Handles nonlinear relationships and exogenous features (temperature) well, typically most accurate | Requires careful feature engineering, less interpretable, no native uncertainty estimates | Final production model, once features are ready |
+
+## Feature Engineering (Extended)
+
+Added on top of the original calendar/lag/rolling/raw-weather features, based on feedback from engineers consulted on the project:
+
+- **Cyclical hour/month encoding (`hour_sin/cos`, `month_sin/cos`)**: raw integer hour/month implies hour 23 is numerically "far" from hour 0, when they're actually adjacent on the clock. Sin/cos encoding removes this discontinuity. Tree models like XGBoost can partly work around the raw-integer issue by splitting on both ends of the range, so the practical impact on THIS model is likely small — but it's cheap to add and matters a lot more if the feature set is ever reused for a linear model or neural network.
+- **Holiday indicator (`is_holiday`)**: flags French public holidays (the household is in Sceaux, France), using the `holidays` library. Holidays break the normal weekday/weekend routine the model otherwise relies on — a Wednesday that's actually a public holiday tends to behave more like a weekend.
+- **Degree-day features (`hdd`, `cdd`)**: Heating/Cooling Degree Days, computed relative to an 18°C base comfort temperature. These are more directly meaningful to an energy model than raw temperature, since heating/cooling load scales with how far the temperature is from the comfort threshold, not with the raw temperature value (a drop from 10°C to 5°C matters far more for heating than a drop from 25°C to 20°C, despite being the same 5-degree change).
+- `is_weekend` (already present) and raw `humidity_pct` (already merged in from the weather API and passed through as a feature) were **already part of the feature set** — not new additions, despite initially looking like gaps.
+- Not added: wind speed and sunrise/sunset. Both were considered but deprioritized — their expected impact on a single household's indoor electricity consumption is smaller and more indirect than temperature/holidays, so the effort wasn't prioritized ahead of uncertainty quantification and SHAP explainability, which have clearer payoff.
+
+Implementation: `src/features/build_features.py` (`add_cyclical_features`, `add_holiday_feature`, `add_degree_day_features`), tested in `tests/test_build_features.py`.
 
 ## Anomaly Detection Approach
 

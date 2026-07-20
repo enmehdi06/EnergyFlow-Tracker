@@ -2,39 +2,14 @@
 Train an XGBoost regressor to forecast household power consumption.
 """
 
-from pathlib import Path
-
 import joblib
-import pandas as pd
 from xgboost import XGBRegressor
 
 from evaluate import chronological_train_test_split, compute_metrics
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
-MODELS_DIR = PROJECT_ROOT / "models"
-
-TARGET_COL = "Global_active_power"
-
-LEAKY_COLS = [
-    TARGET_COL,
-    "Global_reactive_power",
-    "Global_intensity",
-    "Sub_metering_1",
-    "Sub_metering_2",
-    "Sub_metering_3",
-]
+from feature_config import MODELS_DIR, TARGET_COL, get_feature_columns, load_features
 
 
-def get_feature_columns(df: pd.DataFrame) -> list[str]:
-    return [c for c in df.columns if c not in LEAKY_COLS]
-
-
-def train_xgboost(
-    train_df: pd.DataFrame,
-    feature_cols: list[str],
-    target_col: str = TARGET_COL,
-) -> XGBRegressor:
+def train_xgboost(train_df, feature_cols, target_col: str = TARGET_COL) -> XGBRegressor:
     model = XGBRegressor(
         n_estimators=300,
         max_depth=6,
@@ -49,13 +24,7 @@ def train_xgboost(
 
 
 def run_training(save: bool = True):
-    features_path = PROCESSED_DIR / "features.parquet"
-    if not features_path.exists():
-        raise FileNotFoundError(
-            f"{features_path} not found. Run src/features/build_features.py first."
-        )
-
-    df = pd.read_parquet(features_path)
+    df = load_features()
     train_df, test_df = chronological_train_test_split(df, test_size=0.2)
 
     feature_cols = get_feature_columns(df)

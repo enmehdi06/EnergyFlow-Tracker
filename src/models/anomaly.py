@@ -62,7 +62,7 @@ def run_anomaly_detection(save: bool = True) -> pd.DataFrame:
     df = pd.read_parquet(features_path)
     model = joblib.load(model_path)
 
-    from train_xgboost import get_feature_columns
+    from feature_config import get_feature_columns
 
     feature_cols = get_feature_columns(df)
     train_df, test_df = chronological_train_test_split(df, test_size=0.2)

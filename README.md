@@ -83,6 +83,18 @@ EnergyFlow-Tracker/
 - [x] Interactive Streamlit dashboard
 - [ ] Deployment (Streamlit Community Cloud)
 
+## Advanced Enhancements (Phase 2)
+
+Based on feedback from engineers consulted on the project, a second phase extends the project beyond the initial working pipeline:
+
+- [x] Extended feature engineering: cyclical hour/month encoding, French holiday indicator, HDD/CDD degree-day features
+- [x] Benchmark additional models (Random Forest, LightGBM, CatBoost)
+- [x] Uncertainty quantification (prediction intervals / quantile regression)
+- [ ] SHAP explainability
+- [ ] Additional data + richer Streamlit displays
+
+See [docs/model-comparison.md](docs/model-comparison.md) for the rationale behind each addition.
+
 ## Getting Started
 
 ```bash
@@ -109,6 +121,12 @@ python src/models/baseline.py
 python src/models/train_xgboost.py
 python src/models/anomaly.py
 python src/models/recommend.py
+
+# Benchmark additional models (Random Forest, LightGBM, CatBoost, XGBoost)
+cd src/models && python benchmark.py && cd ../..
+
+# Train a prediction-interval (uncertainty) model
+python src/models/train_quantile.py
 
 # Launch the interactive dashboard
 streamlit run src/dashboard/app.py

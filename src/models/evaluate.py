@@ -44,3 +44,46 @@ def compute_metrics(y_true: pd.Series, y_pred: pd.Series) -> Metrics:
     mape = np.mean(np.abs(errors) / np.maximum(np.abs(y_true), epsilon)) * 100
 
     return Metrics(mae=mae, rmse=rmse, mape=mape)
+
+
+@dataclass
+class IntervalMetrics:
+    coverage: float
+    mean_width: float
+    nominal_coverage: float
+
+    def __str__(self) -> str:
+        return (
+            f"Coverage={self.coverage:.1%} (target {self.nominal_coverage:.1%})  "
+            f"Mean interval width={self.mean_width:.4f}"
+        )
+
+
+def compute_interval_metrics(
+    y_true: pd.Series,
+    lower: pd.Series,
+    upper: pd.Series,
+    nominal_coverage: float,
+) -> IntervalMetrics:
+    """Evaluate a prediction interval on two axes that trade off against
+    each other -- reporting only one would be misleading:
+
+    - coverage: fraction of true values that actually fall within
+      [lower, upper]. This should be close to `nominal_coverage` (e.g. a
+      90% interval should contain the true value ~90% of the time on
+      held-out data). Coverage far below target means the interval is
+      overconfident (too narrow); far above means it's wasteful (too wide,
+      not useful for decision-making).
+    - mean_width: average (upper - lower). A trivially wide interval could
+      hit 100% coverage while being useless -- width measures whether the
+      interval is actually informative, not just "safe."
+    """
+    y_true = np.asarray(y_true)
+    lower = np.asarray(lower)
+    upper = np.asarray(upper)
+
+    within_bounds = (y_true >= lower) & (y_true <= upper)
+    coverage = float(np.mean(within_bounds))
+    mean_width = float(np.mean(upper - lower))
+
+    return IntervalMetrics(coverage=coverage, mean_width=mean_width, nominal_coverage=nominal_coverage)

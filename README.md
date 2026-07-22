@@ -29,14 +29,17 @@ Most public "energy consumption" projects on GitHub stop at forecasting a single
 
 ## Results
 
-XGBoost (with lag, rolling, calendar, and weather features) reduces forecasting error by **~42%** compared to a seasonal-naive baseline on a chronological hold-out test set:
+Four gradient-boosting/ensemble models (LightGBM, XGBoost, CatBoost, Random Forest) all reduce forecasting error by **~40%+** compared to a seasonal-naive baseline, and land within ~1.3% of each other — feature engineering mattered far more than the choice of algorithm:
 
 | Model | MAE (kW) | RMSE (kW) |
 |---|---|---|
 | Seasonal Naive | 0.568 | 0.820 |
-| XGBoost | 0.328 | 0.474 |
+| LightGBM | 0.331 | 0.478 |
+| XGBoost | 0.333 | 0.479 |
+| CatBoost | 0.334 | 0.478 |
+| Random Forest | 0.336 | 0.484 |
 
-See [docs/model-comparison.md](docs/model-comparison.md) for the full comparison, including why each model was chosen and a discussion of metric limitations.
+See [docs/model-comparison.md](docs/model-comparison.md) for the full comparison, including why each model was chosen, a SHAP-driven data leakage catch (`Voltage`), and a discussion of metric limitations.
 
 ## Dashboard
 
@@ -95,7 +98,7 @@ Based on feedback from engineers consulted on the project, a second phase extend
 
 See [docs/model-comparison.md](docs/model-comparison.md) for the rationale behind each addition.
 
-> **⚠️ Action required**: SHAP analysis caught a subtle data leakage bug — `Voltage` was contemporaneous with the target and has since been excluded (see `docs/model-comparison.md` → "Real finding: SHAP caught a leakage bug"). **Re-run `baseline.py` → `benchmark.py` → `train_quantile.py` → `explain.py`** to get corrected numbers; all metrics reported before this fix are stale.
+> **Resolved**: SHAP analysis caught a subtle data leakage bug — `Voltage` was contemporaneous with the target and has since been excluded (see `docs/model-comparison.md` → "Real finding: SHAP caught a leakage bug"). All models were retrained; MAE rose only slightly (~0.32 → ~0.33 kW), confirming the bulk of the accuracy was legitimate all along. Current numbers throughout this README reflect the corrected feature set.
 
 ## Getting Started
 

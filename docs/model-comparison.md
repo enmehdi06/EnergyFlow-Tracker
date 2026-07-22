@@ -2,7 +2,7 @@
 
 This document explains *why* each modeling choice was made, not just *what* was used.
 
-> **⚠️ Note on numbers below**: all benchmark/coverage numbers in this document (Model Benchmark table, Uncertainty coverage) were computed with `Voltage` still included as a (leaky) feature — see "Real finding: SHAP caught a leakage bug" further down for why it was removed. Every model needs to be retrained and re-evaluated after that fix; the numbers here are kept as a historical record of what was measured before the fix, not current results.
+> **Update**: the numbers below reflect the corrected feature set (`Voltage` excluded — see "Real finding: SHAP caught a leakage bug"). After the fix, MAE rose only slightly (~0.32 → ~0.33 kW across all models), confirming `Voltage` was providing a modest illegitimate boost, not carrying the model's real predictive power — the bulk of the accuracy came from legitimate features (lags, temperature, calendar) all along.
 
 ## Explainability (SHAP)
 
@@ -29,7 +29,23 @@ This is a good example of why explainability tools matter beyond just "which fea
 
 Implementation tested in `tests/test_explain.py`. Run `python src/models/explain.py` to reproduce on your own trained model (requires `models/xgboost_model.joblib` from `train_xgboost.py` to already exist).
 
-*(Fill in the actual top-features ranking here once run on the real project model.)*
+**Results after the fix** (18 features, `Voltage` excluded):
+
+| Rank | Feature | Mean \|SHAP\| |
+|---|---|---|
+| 1 | `Global_active_power_lag_1h` | 0.399 |
+| 2 | `hour` | 0.090 |
+| 3 | `Global_active_power_lag_168h` | 0.060 |
+| 4 | `hour_sin` | 0.054 |
+| 5 | `hour_cos` | 0.040 |
+| 6 | `Global_active_power_lag_24h` | 0.031 |
+| 7 | `day_of_week` | 0.031 |
+| 8 | `temperature_c` | 0.023 |
+| ... | (rolling stats, humidity, month encoding, `hdd`) | small |
+| 17 | `cdd` | 0.002 |
+| 18 | `is_holiday` | 0.002 |
+
+This ranking is far more physically plausible than the pre-fix version: `hour` — a direct proxy for daily routine (cooking, lighting, appliance use) — is now the #2 driver, exactly where domain knowledge would expect it, instead of a leaked electrical measurement. The extended features from the earlier phase (`hdd`, `cdd`, `is_holiday`, cyclical encoding) do have small but genuine contributions rather than dominant ones — consistent with the earlier hypothesis that XGBoost's tree splits were already capturing most of that signal implicitly through temperature and calendar integers alone.
 
 ## Uncertainty Quantification
 
@@ -39,7 +55,9 @@ Every model above outputs a single point prediction (e.g. "2.31 kW") with no ind
 - **Coverage**: the fraction of true test values that actually fall inside `[lower, upper]`. Should be close to the nominal 90%.
 - **Mean interval width**: the average size of the interval. A trivially wide interval could hit 100% coverage while being useless for decision-making — width measures whether the interval is actually informative.
 
-**Honest finding from initial testing**: on a synthetic dataset with similar structure to the real data, the model showed **73.7% coverage against a 90% target** — the intervals were somewhat overconfident (too narrow). This is a common and expected finding with quantile regression, not a bug: each quantile is fit independently, and without explicit calibration there's no guarantee the resulting interval hits its nominal coverage on held-out data. **Action if this recurs on the real project data**: check coverage on the actual test set before trusting the interval, and if it's significantly under target, either (a) widen the trained quantiles (e.g. use 0.025/0.975 instead of 0.05/0.95) or (b) apply post-hoc conformal calibration (shifting the interval bounds by a correction factor computed on a held-out calibration set) rather than assuming the raw quantile model output is already well-calibrated.
+**Initial finding (on synthetic test data, before real-data validation)**: coverage came out at 73.7% against a 90% target — the intervals were somewhat overconfident (too narrow). This is a common finding with quantile regression, since each quantile is fit somewhat independently and there's no automatic guarantee of calibration.
+
+**Result on the real project data (after the `Voltage` leakage fix)**: **coverage = 91.4%** against the 90% target, with mean interval width 1.44 kW — essentially perfectly calibrated, and no manual correction was needed. The synthetic-data test served its purpose: it surfaced that calibration issues are possible and shouldn't be assumed away, so coverage was checked rather than assumed on the real data — where it turned out fine. If a future retrain (different features, different data volume) shows a similar undercoverage gap, the same fixes apply: widen the trained quantiles (e.g. 0.025/0.975) or apply post-hoc conformal calibration.
 
 Quantile crossing (the lower-bound prediction coming out higher than the upper-bound prediction for a given row, which can happen since quantiles are modeled somewhat independently) is detected and corrected before reporting results — see `run_training()` in `train_quantile.py`.
 
@@ -56,7 +74,17 @@ Beyond XGBoost, three additional models are benchmarked on the exact same featur
 
 Run `python src/models/benchmark.py` to reproduce. Results are saved to `data/processed/benchmark_results.csv`.
 
-*(Fill in actual project-data benchmark numbers here once run — see the console output format from benchmark.py.)*
+**Final results on the real project data** (18 features, `Voltage` excluded, chronological 20% test split):
+
+| Rank | Model | MAE (kW) | RMSE (kW) | MAPE |
+|---|---|---|---|---|
+| 1 | LightGBM | 0.3314 | 0.4775 | 42.41% |
+| 2 | XGBoost | 0.3325 | 0.4788 | 42.68% |
+| 3 | CatBoost | 0.3337 | 0.4781 | 43.03% |
+| 4 | Random Forest | 0.3357 | 0.4844 | 43.41% |
+| 5 | Seasonal Naive (baseline) | 0.5681 | 0.8196 | 75.94% |
+
+All four ML models land within ~1.3% of each other in MAE — well inside the range that would be considered "noise" from random seed / minor hyperparameter choices. This is a meaningful finding in itself: with solid feature engineering, the specific choice of gradient-boosting/ensemble library matters far less than getting the features and leakage-checking right. XGBoost was kept as the "production" model throughout the rest of this project (dashboard, anomaly detection, recommendations) not because it's meaningfully more accurate, but because it was the first one integrated — LightGBM's tiny edge here doesn't justify a rewrite of the downstream pipeline.
 
 ## Forecasting Models
 

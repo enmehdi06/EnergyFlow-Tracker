@@ -90,10 +90,12 @@ Based on feedback from engineers consulted on the project, a second phase extend
 - [x] Extended feature engineering: cyclical hour/month encoding, French holiday indicator, HDD/CDD degree-day features
 - [x] Benchmark additional models (Random Forest, LightGBM, CatBoost)
 - [x] Uncertainty quantification (prediction intervals / quantile regression)
-- [ ] SHAP explainability
+- [x] SHAP explainability
 - [ ] Additional data + richer Streamlit displays
 
 See [docs/model-comparison.md](docs/model-comparison.md) for the rationale behind each addition.
+
+> **⚠️ Action required**: SHAP analysis caught a subtle data leakage bug — `Voltage` was contemporaneous with the target and has since been excluded (see `docs/model-comparison.md` → "Real finding: SHAP caught a leakage bug"). **Re-run `baseline.py` → `benchmark.py` → `train_quantile.py` → `explain.py`** to get corrected numbers; all metrics reported before this fix are stale.
 
 ## Getting Started
 
@@ -127,6 +129,9 @@ cd src/models && python benchmark.py && cd ../..
 
 # Train a prediction-interval (uncertainty) model
 python src/models/train_quantile.py
+
+# Explain the model with SHAP
+python src/models/explain.py
 
 # Launch the interactive dashboard
 streamlit run src/dashboard/app.py

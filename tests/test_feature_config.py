@@ -20,7 +20,10 @@ def test_get_feature_columns_excludes_all_leaky_columns():
     cols = get_feature_columns(df)
     for leaky_col in LEAKY_COLS:
         assert leaky_col not in cols
-    for expected in ["Voltage", "temperature_c", "hour", "Global_active_power_lag_1h",
+    # Voltage is deliberately excluded too (contemporaneous with the target,
+    # unlike temperature_c/humidity_pct which stand in for a weather forecast)
+    assert "Voltage" not in cols
+    for expected in ["temperature_c", "hour", "Global_active_power_lag_1h",
                       "hdd", "cdd", "is_holiday", "hour_sin"]:
         assert expected in cols
 

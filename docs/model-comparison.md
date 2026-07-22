@@ -2,6 +2,35 @@
 
 This document explains *why* each modeling choice was made, not just *what* was used.
 
+> **⚠️ Note on numbers below**: all benchmark/coverage numbers in this document (Model Benchmark table, Uncertainty coverage) were computed with `Voltage` still included as a (leaky) feature — see "Real finding: SHAP caught a leakage bug" further down for why it was removed. Every model needs to be retrained and re-evaluated after that fix; the numbers here are kept as a historical record of what was measured before the fix, not current results.
+
+## Explainability (SHAP)
+
+`src/models/explain.py` computes SHAP (SHapley Additive exPlanations) values for the trained XGBoost model, answering "which features actually drive the predictions?" — closing the loop on the earlier open question of why the extended features (HDD/CDD, holiday, cyclical encoding) barely moved the accuracy numbers.
+
+- **Method**: `shap.TreeExplainer`, which computes exact SHAP values for tree ensembles (no sampling approximation needed, unlike model-agnostic SHAP methods) — fast and exact for XGBoost specifically.
+- **Global importance metric**: mean **absolute** SHAP value per feature (not mean signed value). A feature that pushes predictions up for some rows and down for others by equal amounts would average to ~0 signed importance despite being highly influential — absolute value captures "how much this feature moves the prediction," regardless of direction.
+- **Validation on synthetic data**: before trusting this on the real project data, `global_feature_importance` was validated against a synthetic dataset where the data-generating process's dependencies were known in advance (heavily driven by `lag_1h` and temperature/`hdd`, with no dependence on `cdd` or `is_holiday`). SHAP correctly ranked `lag_1h` and `temperature_c`/`hdd` as top features and correctly assigned `cdd`/`is_holiday` a mean |SHAP| of ~0 — confirming the method recovers ground truth before being applied to real data where ground truth isn't known.
+
+### Real finding: SHAP caught a leakage bug (`Voltage`)
+
+Running `explain.py` on the actual project data ranked **`Voltage` as the #2 most important feature** — well above `temperature_c`, calendar features, and even most of the lag features. This was a red flag, not a good sign: raw grid voltage has no plausible *forward-looking* reason to matter that much for forecasting consumption.
+
+**Root cause**: `Voltage` is measured at the same instant as the target (`Global_active_power`), not before it. Household voltage sags slightly under higher instantaneous load (P ≈ V×I, with wiring resistance), so `Voltage` at time *t* was partly acting as a proxy for the household's own consumption at that same moment *t* — information that would not actually be available at the moment a real forecast is made.
+
+This is a different kind of leakage than the `Sub_metering_*`/`Global_intensity` exclusions (which are leaky because they're *definitionally* close to the target): `Voltage` is leaky because it's *contemporaneous* with the target, not because of what it measures.
+
+**Why `temperature_c`/`humidity_pct` are NOT treated the same way**, despite also being contemporaneous readings in this dataset: in a real deployment they'd be replaced by a **weather forecast** (an established real-world service), a standard simplifying assumption in energy forecasting. No equivalent "voltage forecast" service exists, so the same justification doesn't extend to `Voltage`.
+
+**Fix**: `Voltage` was added to `LEAKY_COLS` in `feature_config.py` and excluded from every model's feature set. All models need to be retrained after this change — see `README.md` for the updated pipeline order.
+
+This is a good example of why explainability tools matter beyond just "which feature is biggest": SHAP surfaced a genuine correctness bug (a feature that inflates test-set accuracy in a way that would not hold up in real deployment) that the accuracy metrics alone did not reveal.
+- Output: a ranked feature-importance table (`data/processed/shap_importance.csv`) and a summary beeswarm plot (`docs/assets/shap_summary.png`, generated when you run the script — not committed as a placeholder here since it must reflect your own trained model, not a synthetic stand-in).
+
+Implementation tested in `tests/test_explain.py`. Run `python src/models/explain.py` to reproduce on your own trained model (requires `models/xgboost_model.joblib` from `train_xgboost.py` to already exist).
+
+*(Fill in the actual top-features ranking here once run on the real project model.)*
+
 ## Uncertainty Quantification
 
 Every model above outputs a single point prediction (e.g. "2.31 kW") with no indication of how much to trust it. `src/models/train_quantile.py` addresses this with a 90% prediction interval, using a single XGBoost model trained with the `reg:quantileerror` objective and three simultaneous quantile targets (0.05, 0.5, 0.95) — XGBoost ≥ 2.0 supports this as one multi-output model rather than requiring three separately-trained models.

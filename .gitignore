@@ -18,6 +18,10 @@ data/external/*
 *.joblib
 *.h5
 models/*.bin
+
+# CatBoost training logs (auto-generated on every run, not project code)
+catboost_info/
+**/catboost_info/
 .vscode/
 .idea/
 *.swp

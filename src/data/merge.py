@@ -29,6 +29,12 @@ def find_weather_file(external_dir: Path = EXTERNAL_DIR) -> Path:
     return candidates[-1]
 
 
+# Columns that are 0/1 flags, not continuous measurements -- time
+# interpolation would produce meaningless fractional values (e.g. 0.4) in
+# any small gap, so these are filled with nearest-neighbor instead.
+BINARY_WEATHER_COLS = ["is_daylight"]
+
+
 def merge_power_and_weather(
     power_df: pd.DataFrame, weather_df: pd.DataFrame
 ) -> pd.DataFrame:
@@ -36,7 +42,15 @@ def merge_power_and_weather(
     merged = power_df.join(weather_df, how="left")
 
     weather_cols = [c for c in weather_df.columns if c in merged.columns]
-    merged[weather_cols] = merged[weather_cols].interpolate(method="time", limit_direction="both")
+    continuous_cols = [c for c in weather_cols if c not in BINARY_WEATHER_COLS]
+    binary_cols = [c for c in weather_cols if c in BINARY_WEATHER_COLS]
+
+    if continuous_cols:
+        merged[continuous_cols] = merged[continuous_cols].interpolate(
+            method="time", limit_direction="both"
+        )
+    if binary_cols:
+        merged[binary_cols] = merged[binary_cols].ffill().bfill()
 
     return merged
 

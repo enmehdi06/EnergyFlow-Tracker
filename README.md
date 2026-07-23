@@ -25,7 +25,7 @@ Most public "energy consumption" projects on GitHub stop at forecasting a single
 | Source | Description | Link |
 |---|---|---|
 | UCI Individual Household Electric Power Consumption | Minute-level power consumption for a single household in Sceaux, France (2006–2010) | [UCI ML Repository](https://archive.ics.uci.edu/dataset/235/individual+household+electric+power+consumption) |
-| Open-Meteo Historical Weather API | Free historical weather data (temperature, humidity) for the same location | [Open-Meteo](https://open-meteo.com/) |
+| Open-Meteo Historical Weather API | Free historical weather data (temperature, humidity, wind speed, sunrise/sunset) for the same location | [Open-Meteo](https://open-meteo.com/) |
 
 ## Results
 
@@ -43,15 +43,18 @@ See [docs/model-comparison.md](docs/model-comparison.md) for the full comparison
 
 ## Dashboard
 
-The Streamlit dashboard (`src/dashboard/app.py`) brings the whole pipeline together in one view:
+The Streamlit dashboard (`src/dashboard/app.py`) brings the whole pipeline together in one interactive view:
 - A full historical overview (the entire 2006-2010 dataset span, daily-resampled) with temperature overlaid, for context on the household's long-term consumption pattern
-- Live-computed baseline vs XGBoost metrics for the test period (never hardcoded, so they can't silently drift from the actual model)
-- An actual-vs-predicted consumption chart (test period) with anomalies marked
+- **A model selector** — switch between XGBoost, LightGBM, CatBoost, and Random Forest for the actual-vs-predicted chart (only models actually trained and saved to disk are offered)
+- **A live benchmark table** — MAE/RMSE/MAPE recomputed via inference on whichever saved models are present, never retrained on page load, never able to silently drift from a stale CSV
+- **A toggleable 90% uncertainty band** — the prediction interval from the dedicated quantile model, shown as a shaded region, independent of which point-estimate model is selected
+- **Live SHAP feature importance** for whichever model is currently selected (computed on a fast random sample, not the full test set)
+- An actual-vs-predicted consumption chart (test period) with anomalies marked — anomaly flags and recommendations always come from XGBoost's residuals specifically, regardless of which model is selected for display (called out directly in the UI)
 - A filterable, date-ranged list of generated recommendations
 
-Note: the actual-vs-predicted chart, model metrics, and anomaly list are scoped to the held-out **test period** (the most recent ~20% of the dataset), since predictions and anomaly detection only exist there by design — the historical overview chart is the only section showing the full multi-year span.
+Note: the actual-vs-predicted chart, live benchmark, SHAP, and anomaly list are scoped to the held-out **test period** (the most recent ~20% of the dataset), since predictions and anomaly detection only exist there by design — the historical overview chart is the only section showing the full multi-year span.
 
-Data loading and computation logic lives in `src/dashboard/data_loader.py`, kept separate from the Streamlit UI code so it's unit-testable without Streamlit installed.
+Data loading and computation logic lives in `src/dashboard/data_loader.py`, kept separate from the Streamlit UI code so it's unit-testable without Streamlit installed. The full app was also verified end-to-end with Streamlit's official `AppTest` harness (no manual browser testing required) — see `docs/model-comparison.md` → "Interactive Dashboard (Extended)".
 
 ## Project Structure
 
@@ -94,7 +97,7 @@ Based on feedback from engineers consulted on the project, a second phase extend
 - [x] Benchmark additional models (Random Forest, LightGBM, CatBoost)
 - [x] Uncertainty quantification (prediction intervals / quantile regression)
 - [x] SHAP explainability
-- [ ] Additional data + richer Streamlit displays
+- [x] Additional data + richer Streamlit displays
 
 See [docs/model-comparison.md](docs/model-comparison.md) for the rationale behind each addition.
 

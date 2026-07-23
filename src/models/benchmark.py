@@ -7,9 +7,13 @@ manually assembled from separately-run scripts (a common source of
 copy-paste errors, e.g. accidentally comparing models evaluated on
 different feature versions). Running this script is the single source
 of truth for "what does the comparison currently look like."
-"""
 
-from pathlib import Path
+Note: the dashboard (src/dashboard/data_loader.py) does NOT depend on this
+script's output -- it recomputes live benchmark numbers by loading each
+saved model directly, so results in the dashboard can never go stale
+relative to whatever models are actually on disk. This script's CSV output
+is for docs/README reference and offline inspection only.
+"""
 
 import pandas as pd
 

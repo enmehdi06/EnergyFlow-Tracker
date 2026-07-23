@@ -18,10 +18,11 @@ with a 3-column output -- no need to train three separate models.
 
 import joblib
 import numpy as np
+import pandas as pd
 from xgboost import XGBRegressor
 
 from evaluate import chronological_train_test_split, compute_interval_metrics
-from feature_config import MODELS_DIR, TARGET_COL, get_feature_columns, load_features
+from feature_config import MODELS_DIR, PROCESSED_DIR, TARGET_COL, get_feature_columns, load_features
 
 # 90% prediction interval: 5th percentile (lower), 50th (median), 95th (upper).
 QUANTILES = [0.05, 0.5, 0.95]
@@ -76,6 +77,14 @@ def run_training(save: bool = True):
         model_path = MODELS_DIR / "quantile_model.joblib"
         joblib.dump(model, model_path)
         print(f"Saved model to {model_path}")
+
+        predictions_df = pd.DataFrame(
+            {"actual": test_df[TARGET_COL], "lower": lower, "median": median, "upper": upper},
+            index=test_df.index,
+        )
+        predictions_path = PROCESSED_DIR / "quantile_predictions.parquet"
+        predictions_df.to_parquet(predictions_path)
+        print(f"Saved interval predictions to {predictions_path}")
 
     return model, interval_metrics
 

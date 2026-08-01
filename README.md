@@ -103,6 +103,20 @@ See [docs/model-comparison.md](docs/model-comparison.md) for the rationale behin
 
 > **Resolved**: SHAP analysis caught a subtle data leakage bug — `Voltage` was contemporaneous with the target and has since been excluded (see `docs/model-comparison.md` → "Real finding: SHAP caught a leakage bug"). All models were retrained; MAE rose only slightly (~0.32 → ~0.33 kW), confirming the bulk of the accuracy was legitimate all along. Current numbers throughout this README reflect the corrected feature set.
 
+## Advanced Enhancements (Phase 3 — External Review Round)
+
+After sharing the project with three external reviewers (two engineers and an electrical engineering professor), several methodological and analytical gaps were identified and are being addressed in priority order:
+
+- [x] Hyperparameter optimization (Optuna, walk-forward objective, real pruning, hyperparameter importance)
+- [x] Walk-forward (rolling-origin) validation
+- [x] Statistical significance testing (Diebold-Mariano test) between model pairs
+- [ ] Error analysis by season/time-of-day/weekend/holiday/consumption level, plus a "when does the model fail" write-up
+- [ ] Feature ablation study
+- [ ] Architecture diagram + recommendation engine savings evaluation
+- [ ] Calibration/reliability plot + PDP/ICE/interaction plots
+
+See [docs/model-comparison.md](docs/model-comparison.md) → "Rigor & Methodology (External Review Round)" for full rationale and results.
+
 ## Getting Started
 
 ```bash
@@ -138,6 +152,15 @@ python src/models/train_quantile.py
 
 # Explain the model with SHAP
 python src/models/explain.py
+
+# Hyperparameter tuning (walk-forward objective; repeat per model name)
+python src/models/tune.py xgboost 50
+python src/models/tune.py lightgbm 50
+python src/models/tune.py catboost 50
+python src/models/tune.py random_forest 50
+
+# Statistical significance test between all trained model pairs
+python src/models/significance.py
 
 # Launch the interactive dashboard
 streamlit run src/dashboard/app.py

@@ -6,6 +6,10 @@ Why include CatBoost: it's designed to handle categorical-like features
 hyperparameter tuning out of the box than XGBoost/LightGBM. Comparing it
 here checks whether its different internal handling of those integer
 calendar features produces a meaningfully different result.
+
+Hyperparameters below are the result of Optuna tuning (src/models/tune.py,
+50 trials, walk-forward objective) on the real project data. See
+docs/model-comparison.md -> "Hyperparameter Optimization".
 """
 
 import joblib
@@ -14,12 +18,20 @@ from catboost import CatBoostRegressor
 from evaluate import chronological_train_test_split, compute_metrics
 from feature_config import MODELS_DIR, TARGET_COL, get_feature_columns, load_features
 
+# Tuned via Optuna (50 trials, 3-fold walk-forward objective on training
+# data only). Final held-out test MAE with these params: 0.3324 kW,
+# vs 0.3332 kW with the original hand-picked defaults (~0.2% improvement).
+TUNED_PARAMS = {
+    "n_estimators": 252,
+    "max_depth": 7,
+    "learning_rate": 0.04345454109729477,
+    "l2_leaf_reg": 0.10295300642650058,
+}
+
 
 def train_catboost(train_df, feature_cols, target_col: str = TARGET_COL) -> CatBoostRegressor:
     model = CatBoostRegressor(
-        n_estimators=300,
-        max_depth=6,
-        learning_rate=0.05,
+        **TUNED_PARAMS,
         random_state=42,
         verbose=False,
     )

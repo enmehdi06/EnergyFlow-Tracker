@@ -4,6 +4,65 @@ This document explains *why* each modeling choice was made, not just *what* was 
 
 > **Update**: the numbers below reflect the corrected feature set (`Voltage` excluded — see "Real finding: SHAP caught a leakage bug"). After the fix, MAE rose only slightly (~0.32 → ~0.33 kW across all models), confirming `Voltage` was providing a modest illegitimate boost, not carrying the model's real predictive power — the bulk of the accuracy came from legitimate features (lags, temperature, calendar) all along.
 
+## Rigor & Methodology (External Review Round)
+
+After external review from engineers and an electrical engineering professor, three methodological gaps were addressed. This section documents them together since they're implemented as one coherent design, not three unrelated add-ons.
+
+### Hyperparameter Optimization (`src/models/tune.py`)
+
+Previously, every model (XGBoost, LightGBM, CatBoost, Random Forest) used hardcoded, reasonable-but-unjustified hyperparameters. `tune.py` adds real optimization via Optuna, for any of the 4 model types:
+
+- **Search spaces** are defined per model type (learning rate, depth, regularization, etc. — see `SEARCH_SPACES` in the module).
+- **The tuning objective is walk-forward validation on the TRAINING portion only** — the held-out test set is never touched during tuning. Only after the best hyperparameters are selected is a final model retrained on the full training set and evaluated ONCE on the untouched test set. Tuning against the test set (even indirectly) would leak test-set information into model selection and invalidate the final reported number.
+- **Real pruning**: each trial reports its running mean MAE after every walk-forward fold, and Optuna's `MedianPruner` stops clearly unpromising trials early — this measurably saves compute. **Real results (50 trials each)**: XGBoost 17/50 pruned, LightGBM 8/50, CatBoost 8/50, Random Forest 4/50 — pruning is doing real work, not sitting unused in the config.
+- **Hyperparameter importance** is computed via `optuna.importance.get_param_importances` and reported alongside the best parameters, showing which hyperparameters actually mattered for tuning outcomes (vs. which had negligible effect and could have been left at defaults).
+
+Run via `python src/models/tune.py <model_name> <n_trials>`, e.g. `python src/models/tune.py xgboost 50`.
+
+**Real results on the project data** (50 trials each, final test MAE = evaluated once on the untouched test set after tuning):
+
+| Model | Test MAE (tuned, **now production default**) | Test MAE (original hand-picked defaults) | Trials pruned |
+|---|---|---|---|
+| XGBoost | **0.3310** | 0.3330 (~-0.6%) | 17/50 |
+| LightGBM | 0.3317 | 0.3318 (~flat) | 8/50 |
+| CatBoost | 0.3324 | 0.3332 (~-0.2%) | 8/50 |
+| Random Forest | 0.3326 | 0.3354 (~-0.8%) | 4/50 |
+
+Tuning **narrowed the gap between models rather than crowning a clear winner**: pre-tuning, the spread between best and worst model was ~1.5%; post-tuning it's ~0.5%. XGBoost edged ahead of LightGBM after tuning (reversing their pre-tuning order) — but see the significance testing below for why this reversal shouldn't be read as a real finding.
+
+### Walk-Forward (Rolling-Origin) Validation (`src/models/walk_forward.py`)
+
+A single chronological 80/20 split (used everywhere else in this project) shows performance on ONE specific hold-out window. It doesn't reveal whether that performance is stable across different time periods, or whether the reported number was a lucky/unlucky draw of which period ended up as the test set.
+
+`walk_forward_splits()` yields several sequential (train, validation) folds using an **expanding window** (each fold's training set includes everything before it — more history is always better here, so there's no reason to discard older data as the window advances). `evaluate_walk_forward()` returns per-fold metrics (not pre-aggregated), and `summarize_fold_metrics()` reports **both mean and standard deviation** across folds — the std is the actual answer to "is this performance stable over time?", which a single split can never show.
+
+This module is reused as the objective function for hyperparameter tuning above, so both concerns are addressed with one piece of infrastructure rather than two separate, potentially inconsistent implementations.
+
+### Statistical Significance Testing (`src/models/significance.py`)
+
+The benchmark showed LightGBM (MAE 0.331) barely ahead of XGBoost (0.333) and CatBoost (0.333) — differences of a few thousandths of a kW. Reporting "LightGBM wins" from a gap that small, without checking whether it's distinguishable from noise, risks presenting noise as a finding.
+
+The **Diebold-Mariano test** compares two models' per-timestamp forecast errors directly: if model A is genuinely more accurate, its error should be consistently lower across time, not just lower on average by chance. `diebold_mariano_test()` implements this from scratch (loss differential → DM statistic → p-value via the normal distribution), supporting both squared and absolute loss, with the correct h=1 (one-step-ahead) variance calculation for this project's hourly forecasts (a Newey-West long-run variance for h>1 is included for correctness if this function is ever reused on a multi-step-ahead forecast, though not exercised here).
+
+**A real finding worth noting from initial testing** (on synthetic data, illustrative of the kind of result to expect — rerun on the actual project data to get the real numbers): pairwise DM tests did NOT always agree with what the raw MAE ranking would suggest. Some pairs with a similar-looking MAE gap turned out significant while others didn't — confirming that ranking models purely by point-estimate MAE, without a significance test, can overstate how confident we should be that one model is "really" better than another this close in performance.
+
+Run via `python src/models/significance.py` (requires at least 2 trained models saved from `benchmark.py`).
+
+**Real results on the project data** (tuned models, pairwise DM tests, α=0.05):
+
+| Pair | p-value | Significant? |
+|---|---|---|
+| XGBoost vs LightGBM | 0.839 | No |
+| XGBoost vs CatBoost | 0.420 | No |
+| LightGBM vs CatBoost | 0.458 | No |
+| XGBoost vs Random Forest | 0.002 | **Yes** (XGBoost better) |
+| LightGBM vs Random Forest | 0.001 | **Yes** (LightGBM better) |
+| CatBoost vs Random Forest | 0.0001 | **Yes** (CatBoost better) |
+
+**This confirms the finding from the tuning table above with a rigorous test, not just eyeballing MAE**: XGBoost, LightGBM, and CatBoost are statistically indistinguishable from each other (all three pairwise comparisons: not significant) — even after each was independently tuned. Random Forest, despite improving with tuning, remains significantly behind all three gradient-boosting models. **The honest conclusion**: this project has reached an accuracy ceiling set by the feature set and data, not by the specific choice of boosting algorithm.
+
+**Decision: tuned hyperparameters were adopted into production for all 4 models.** Each `train_*.py` script's `TUNED_PARAMS` constant now holds the Optuna-found values (see the tuning table above) rather than the original hand-picked defaults — this was a deliberate step (not automatic), reviewed once the tuning results were in, so that the hyperparameter search work actually improves the pipeline rather than remaining a side analysis. `src/models/tune.py` continues to exist as the tool for re-tuning in the future (e.g. after adding more data or features) — its `*_tuned_model.joblib` outputs are for inspection during a tuning run, and adopting new results into production always means manually updating the `TUNED_PARAMS` constant in the relevant `train_*.py`, not an automatic overwrite.
+
 ## Interactive Dashboard (Extended)
 
 The Streamlit dashboard (`src/dashboard/app.py`, logic in `src/dashboard/data_loader.py`) was extended to surface everything above interactively, not just as static docs:

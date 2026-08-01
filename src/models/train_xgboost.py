@@ -1,5 +1,12 @@
 """
 Train an XGBoost regressor to forecast household power consumption.
+
+Hyperparameters below are the result of Optuna tuning (src/models/tune.py,
+50 trials, walk-forward objective) on the real project data — not
+hand-picked defaults. See docs/model-comparison.md -> "Hyperparameter
+Optimization" for the full tuning results and methodology (why the
+objective was walk-forward validation on the training portion only,
+never the held-out test set).
 """
 
 import joblib
@@ -8,14 +15,24 @@ from xgboost import XGBRegressor
 from evaluate import chronological_train_test_split, compute_metrics
 from feature_config import MODELS_DIR, TARGET_COL, get_feature_columns, load_features
 
+# Tuned via Optuna (50 trials, 3-fold walk-forward objective on training
+# data only). Final held-out test MAE with these params: 0.3310 kW,
+# vs 0.3330 kW with the original hand-picked defaults (~0.6% improvement).
+TUNED_PARAMS = {
+    "n_estimators": 449,
+    "max_depth": 6,
+    "learning_rate": 0.015410150189628671,
+    "subsample": 0.7240439037817699,
+    "colsample_bytree": 0.7332963035862543,
+    "min_child_weight": 10,
+    "reg_alpha": 0.0002543262448784409,
+    "reg_lambda": 0.4090221919092013,
+}
+
 
 def train_xgboost(train_df, feature_cols, target_col: str = TARGET_COL) -> XGBRegressor:
     model = XGBRegressor(
-        n_estimators=300,
-        max_depth=6,
-        learning_rate=0.05,
-        subsample=0.8,
-        colsample_bytree=0.8,
+        **TUNED_PARAMS,
         random_state=42,
         n_jobs=-1,
     )

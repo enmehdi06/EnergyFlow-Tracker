@@ -110,8 +110,8 @@ After sharing the project with three external reviewers (two engineers and an el
 - [x] Hyperparameter optimization (Optuna, walk-forward objective, real pruning, hyperparameter importance)
 - [x] Walk-forward (rolling-origin) validation
 - [x] Statistical significance testing (Diebold-Mariano test) between model pairs
-- [ ] Error analysis by season/time-of-day/weekend/holiday/consumption level, plus a "when does the model fail" write-up
-- [ ] Feature ablation study
+- [X] Error analysis by season/time-of-day/weekend/holiday/consumption level, plus a "when does the model fail" write-up
+- [X] Feature ablation study
 - [ ] Architecture diagram + recommendation engine savings evaluation
 - [ ] Calibration/reliability plot + PDP/ICE/interaction plots
 

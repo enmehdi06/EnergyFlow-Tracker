@@ -63,6 +63,76 @@ Run via `python src/models/significance.py` (requires at least 2 trained models 
 
 **Decision: tuned hyperparameters were adopted into production for all 4 models.** Each `train_*.py` script's `TUNED_PARAMS` constant now holds the Optuna-found values (see the tuning table above) rather than the original hand-picked defaults — this was a deliberate step (not automatic), reviewed once the tuning results were in, so that the hyperparameter search work actually improves the pipeline rather than remaining a side analysis. `src/models/tune.py` continues to exist as the tool for re-tuning in the future (e.g. after adding more data or features) — its `*_tuned_model.joblib` outputs are for inspection during a tuning run, and adopting new results into production always means manually updating the `TUNED_PARAMS` constant in the relevant `train_*.py`, not an automatic overwrite.
 
+## Error Analysis & Failure Cases
+
+Overall SHAP and benchmark numbers say *how much* error the model has on average -- they don't say *when* to trust it less. This section slices the test set's residuals by real-world segments to answer that directly (`src/models/error_analysis.py`).
+
+**Real results on the project data** (overall test MAE = 0.3310 kW):
+
+| Segment | MAE | vs. overall | n |
+|---|---|---|---|
+| Evening (17:00-21:00) | 0.4606 | **+39.1%** | 1,405 |
+| High consumption (top tercile) | 0.4525 | **+36.7%** | 2,229 |
+| Holiday | 0.4296 | **+29.8%** | 216 |
+| Winter | 0.4059 | **+22.6%** | 725 |
+| Weekend | 0.3867 | **+16.8%** | 1,812 |
+| Afternoon (12:00-16:00) | 0.3695 | +11.6% | 1,390 |
+| Medium consumption | 0.3330 | +0.6% | 2,230 |
+| Autumn | 0.3516 | +6.2% | 1,892 |
+| Spring | 0.3364 | +1.6% | 2,122 |
+| Non-holiday | 0.3278 | -1.0% | 6,473 |
+| Weekday | 0.3104 | -6.2% | 4,877 |
+| Morning (5:00-11:00) | 0.3158 | -4.6% | 1,932 |
+| Summer | 0.2774 | -16.2% | 1,950 |
+| Night (22:00-4:00) | 0.2260 | **-31.7%** | 1,962 |
+| Low consumption (bottom tercile) | 0.2076 | **-37.3%** | 2,230 |
+
+See `docs/assets/error_by_season_and_hour.png` for the accompanying chart.
+
+### When does the model fail?
+
+**The model is consistently worse exactly when the household's routine is disrupted or usage is elevated**, and consistently better during quiet, predictable periods:
+
+- **Evening peak hours (17:00-21:00) are the single worst segment (+39%)** -- this is when cooking, lighting, and appliance use spike and vary most from day to day, so the lag/rolling features (which assume "recent behavior predicts near-future behavior") have the least to go on.
+- **High-consumption periods are the second-worst (+37%)** -- large absolute errors concentrate exactly where they matter most financially, since a percentage-scale error on a high-usage hour costs more in real kWh than the same percentage error overnight.
+- **Holidays (+30%) and weekends (+17%)** break the weekly routine the lag-168h (same-hour-last-week) feature relies on -- a Wednesday that's actually a holiday looks like an ordinary Wednesday to that feature, but behaves like a weekend.
+- **Winter (+23%)** likely combines two effects: higher and more variable heating load, and more of the evening-peak effect (longer dark hours).
+- **The best-performing segments are the mirror image**: night hours, low consumption, weekdays, and summer are all quiet/routine/low-stakes periods where lag features are most reliable.
+
+**Practical implication**: a downstream system using this model's predictions should treat evening, holiday, weekend, and winter forecasts with more caution (e.g., wider assumed error margins) than overnight/weekday/summer forecasts -- the uncertainty quantification (90% prediction interval) already reflects this to some extent since it's fit on the full residual distribution, but a segment-aware interval (different width per segment) would be a natural future improvement.
+
+## Feature Ablation Study
+
+SHAP explains how much a feature influenced the model AS TRAINED -- it doesn't directly answer "if this feature didn't exist, how much would accuracy actually suffer?" A feature can show real SHAP importance while being largely redundant with other features (the model recovers most of that signal elsewhere if forced to). Ablation answers this directly: remove the feature (or a whole category), retrain from scratch, and measure the actual MAE change (`src/models/ablation.py`).
+
+**Real results on the project data** (baseline, all 20 features: MAE = 0.3310 kW):
+
+Individual features (as specifically requested during external review):
+
+| Removed | MAE | Change |
+|---|---|---|
+| `temperature_c` | 0.3317 | +0.21% |
+| `cdd` | 0.3317 | +0.20% |
+| `is_holiday` | 0.3317 | +0.19% |
+| `hdd` | 0.3313 | +0.07% |
+| `Global_active_power_lag_168h` | 0.3297 | -0.40% (slightly *better* without it) |
+
+Feature groups:
+
+| Removed group | Features | MAE | Change |
+|---|---|---|---|
+| All lag features | lag_1h, lag_24h, lag_168h | 0.4108 | **+24.09%** |
+| All calendar features | hour, day_of_week, month, is_weekend, cyclical encodings, is_holiday, is_daylight | 0.3628 | **+9.59%** |
+| All rolling features | rolling_mean_24h, rolling_std_24h | 0.3347 | +1.12% |
+| All weather features | temperature_c, humidity_pct, wind_speed_kmh, hdd, cdd | 0.3318 | +0.22% |
+
+**The headline finding**: no *individual* weather or holiday feature matters much alone (all under 0.3%), and this holds even at the GROUP level for weather (+0.22% for removing all 5 weather features together) -- confirming the earlier hypothesis from the model-benchmark phase that XGBoost's tree splits were already recovering most of the temperature/season signal implicitly through calendar features (`hour`, `month`) and the lag features' own seasonal patterns, making explicit weather features largely redundant rather than uniquely informative.
+
+**Lag features are, by a wide margin, the most load-bearing category** (+24% MAE if removed) -- consistent with SHAP's ranking (`lag_1h` and `lag_168h` were consistently the top 2-3 features). Calendar features are a distant second but still substantial (+9.6%).
+
+**Honest framing for the resume/interview**: the HDD/CDD and weather feature engineering work from earlier in the project did NOT meaningfully move the needle on accuracy, and ablation now proves that quantitatively rather than just suggesting it via SHAP rankings. This isn't a wasted effort to hide -- it's a documented, evidence-based negative result, which is exactly the kind of finding a rigorous ML process is supposed to produce and report honestly, not omit because it's inconvenient.
+
+
 ## Interactive Dashboard (Extended)
 
 The Streamlit dashboard (`src/dashboard/app.py`, logic in `src/dashboard/data_loader.py`) was extended to surface everything above interactively, not just as static docs:

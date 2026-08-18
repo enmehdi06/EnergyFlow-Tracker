@@ -5,6 +5,7 @@
 [![Python](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/status-in%20development-yellow.svg)]()
+![Architecture](docs/assets/architecture.png)
 
 ## Overview
 
@@ -110,9 +111,9 @@ After sharing the project with three external reviewers (two engineers and an el
 - [x] Hyperparameter optimization (Optuna, walk-forward objective, real pruning, hyperparameter importance)
 - [x] Walk-forward (rolling-origin) validation
 - [x] Statistical significance testing (Diebold-Mariano test) between model pairs
-- [X] Error analysis by season/time-of-day/weekend/holiday/consumption level, plus a "when does the model fail" write-up
-- [X] Feature ablation study
-- [ ] Architecture diagram + recommendation engine savings evaluation
+- [x] Error analysis by season/time-of-day/weekend/holiday/consumption level, plus a "when does the model fail" write-up
+- [x] Feature ablation study
+- [x] Architecture diagram + recommendation engine savings evaluation
 - [ ] Calibration/reliability plot + PDP/ICE/interaction plots
 
 See [docs/model-comparison.md](docs/model-comparison.md) → "Rigor & Methodology (External Review Round)" for full rationale and results.
@@ -143,6 +144,8 @@ python src/models/baseline.py
 python src/models/train_xgboost.py
 python src/models/anomaly.py
 python src/models/recommend.py
+python scripts/generate_architecture_diagram.py
+python src/models/recommend_eval.py
 
 # Benchmark additional models (Random Forest, LightGBM, CatBoost, XGBoost)
 cd src/models && python benchmark.py && cd ../..

@@ -58,13 +58,14 @@ def generate_recommendations(
         hour = ts.hour
         if hour not in peak_hours:
             continue
-        if row.get("residual", row["actual"] - row.get("predicted", row["actual"])) <= 0:
-            continue
+        
 
         typical_kw = float(profile.loc[hour])
         offpeak_hour = _nearest_offpeak_hour(hour, offpeak_hours)
         typical_offpeak_kw = float(profile.loc[offpeak_hour])
         excess_kw = float(row["actual"]) - typical_kw
+        if excess_kw <= 0:
+            continue
 
         message = (
             f"Unusually high usage detected at {hour}:00 "

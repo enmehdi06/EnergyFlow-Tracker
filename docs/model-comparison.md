@@ -63,76 +63,6 @@ Run via `python src/models/significance.py` (requires at least 2 trained models 
 
 **Decision: tuned hyperparameters were adopted into production for all 4 models.** Each `train_*.py` script's `TUNED_PARAMS` constant now holds the Optuna-found values (see the tuning table above) rather than the original hand-picked defaults — this was a deliberate step (not automatic), reviewed once the tuning results were in, so that the hyperparameter search work actually improves the pipeline rather than remaining a side analysis. `src/models/tune.py` continues to exist as the tool for re-tuning in the future (e.g. after adding more data or features) — its `*_tuned_model.joblib` outputs are for inspection during a tuning run, and adopting new results into production always means manually updating the `TUNED_PARAMS` constant in the relevant `train_*.py`, not an automatic overwrite.
 
-## Error Analysis & Failure Cases
-
-Overall SHAP and benchmark numbers say *how much* error the model has on average -- they don't say *when* to trust it less. This section slices the test set's residuals by real-world segments to answer that directly (`src/models/error_analysis.py`).
-
-**Real results on the project data** (overall test MAE = 0.3310 kW):
-
-| Segment | MAE | vs. overall | n |
-|---|---|---|---|
-| Evening (17:00-21:00) | 0.4606 | **+39.1%** | 1,405 |
-| High consumption (top tercile) | 0.4525 | **+36.7%** | 2,229 |
-| Holiday | 0.4296 | **+29.8%** | 216 |
-| Winter | 0.4059 | **+22.6%** | 725 |
-| Weekend | 0.3867 | **+16.8%** | 1,812 |
-| Afternoon (12:00-16:00) | 0.3695 | +11.6% | 1,390 |
-| Medium consumption | 0.3330 | +0.6% | 2,230 |
-| Autumn | 0.3516 | +6.2% | 1,892 |
-| Spring | 0.3364 | +1.6% | 2,122 |
-| Non-holiday | 0.3278 | -1.0% | 6,473 |
-| Weekday | 0.3104 | -6.2% | 4,877 |
-| Morning (5:00-11:00) | 0.3158 | -4.6% | 1,932 |
-| Summer | 0.2774 | -16.2% | 1,950 |
-| Night (22:00-4:00) | 0.2260 | **-31.7%** | 1,962 |
-| Low consumption (bottom tercile) | 0.2076 | **-37.3%** | 2,230 |
-
-See `docs/assets/error_by_season_and_hour.png` for the accompanying chart.
-
-### When does the model fail?
-
-**The model is consistently worse exactly when the household's routine is disrupted or usage is elevated**, and consistently better during quiet, predictable periods:
-
-- **Evening peak hours (17:00-21:00) are the single worst segment (+39%)** -- this is when cooking, lighting, and appliance use spike and vary most from day to day, so the lag/rolling features (which assume "recent behavior predicts near-future behavior") have the least to go on.
-- **High-consumption periods are the second-worst (+37%)** -- large absolute errors concentrate exactly where they matter most financially, since a percentage-scale error on a high-usage hour costs more in real kWh than the same percentage error overnight.
-- **Holidays (+30%) and weekends (+17%)** break the weekly routine the lag-168h (same-hour-last-week) feature relies on -- a Wednesday that's actually a holiday looks like an ordinary Wednesday to that feature, but behaves like a weekend.
-- **Winter (+23%)** likely combines two effects: higher and more variable heating load, and more of the evening-peak effect (longer dark hours).
-- **The best-performing segments are the mirror image**: night hours, low consumption, weekdays, and summer are all quiet/routine/low-stakes periods where lag features are most reliable.
-
-**Practical implication**: a downstream system using this model's predictions should treat evening, holiday, weekend, and winter forecasts with more caution (e.g., wider assumed error margins) than overnight/weekday/summer forecasts -- the uncertainty quantification (90% prediction interval) already reflects this to some extent since it's fit on the full residual distribution, but a segment-aware interval (different width per segment) would be a natural future improvement.
-
-## Feature Ablation Study
-
-SHAP explains how much a feature influenced the model AS TRAINED -- it doesn't directly answer "if this feature didn't exist, how much would accuracy actually suffer?" A feature can show real SHAP importance while being largely redundant with other features (the model recovers most of that signal elsewhere if forced to). Ablation answers this directly: remove the feature (or a whole category), retrain from scratch, and measure the actual MAE change (`src/models/ablation.py`).
-
-**Real results on the project data** (baseline, all 20 features: MAE = 0.3310 kW):
-
-Individual features (as specifically requested during external review):
-
-| Removed | MAE | Change |
-|---|---|---|
-| `temperature_c` | 0.3317 | +0.21% |
-| `cdd` | 0.3317 | +0.20% |
-| `is_holiday` | 0.3317 | +0.19% |
-| `hdd` | 0.3313 | +0.07% |
-| `Global_active_power_lag_168h` | 0.3297 | -0.40% (slightly *better* without it) |
-
-Feature groups:
-
-| Removed group | Features | MAE | Change |
-|---|---|---|---|
-| All lag features | lag_1h, lag_24h, lag_168h | 0.4108 | **+24.09%** |
-| All calendar features | hour, day_of_week, month, is_weekend, cyclical encodings, is_holiday, is_daylight | 0.3628 | **+9.59%** |
-| All rolling features | rolling_mean_24h, rolling_std_24h | 0.3347 | +1.12% |
-| All weather features | temperature_c, humidity_pct, wind_speed_kmh, hdd, cdd | 0.3318 | +0.22% |
-
-**The headline finding**: no *individual* weather or holiday feature matters much alone (all under 0.3%), and this holds even at the GROUP level for weather (+0.22% for removing all 5 weather features together) -- confirming the earlier hypothesis from the model-benchmark phase that XGBoost's tree splits were already recovering most of the temperature/season signal implicitly through calendar features (`hour`, `month`) and the lag features' own seasonal patterns, making explicit weather features largely redundant rather than uniquely informative.
-
-**Lag features are, by a wide margin, the most load-bearing category** (+24% MAE if removed) -- consistent with SHAP's ranking (`lag_1h` and `lag_168h` were consistently the top 2-3 features). Calendar features are a distant second but still substantial (+9.6%).
-
-**Honest framing for the resume/interview**: the HDD/CDD and weather feature engineering work from earlier in the project did NOT meaningfully move the needle on accuracy, and ablation now proves that quantitatively rather than just suggesting it via SHAP rankings. This isn't a wasted effort to hide -- it's a documented, evidence-based negative result, which is exactly the kind of finding a rigorous ML process is supposed to produce and report honestly, not omit because it's inconvenient.
-
-
 ## Interactive Dashboard (Extended)
 
 The Streamlit dashboard (`src/dashboard/app.py`, logic in `src/dashboard/data_loader.py`) was extended to surface everything above interactively, not just as static docs:
@@ -280,3 +210,38 @@ Implementation: `src/features/build_features.py` (`add_cyclical_features`, `add_
   3. For each detected anomaly that is both (a) a *positive* residual and (b) occurring during a peak hour, generate a recommendation to shift flexible load to the nearest off-peak hour.
   4. Negative anomalies and anomalies outside peak hours produce no recommendation.
 - **Actual results**: peak hours identified as [20, 21, 19] (evening), off-peak as [5, 4, 3] (pre-dawn) — consistent with typical household routines (evening cooking/lighting vs overnight idle). Generated 22 recommendations from 181 total anomalies.
+
+## Architecture Diagram
+
+![Architecture diagram](assets/architecture.png)
+
+*(Generated by `scripts/generate_architecture_diagram.py` -- a reproducible script, not a one-off manually-drawn image, so it can be regenerated if the pipeline's structure changes.)*
+
+The pipeline in one picture: raw data (UCI household consumption + Open-Meteo weather) flows through preprocessing and feature engineering into forecasting (4 models, Optuna-tuned, walk-forward validated) and uncertainty quantification. The forecast's residual drives anomaly detection, which feeds the rule-based recommendation engine. SHAP, feature ablation, error analysis, and statistical significance testing all validate the forecasting model independently. Everything converges into the interactive Streamlit dashboard.
+
+## Recommendation Engine: Quantitative Evaluation
+
+Earlier phases described the recommendation engine's logic and gave example messages, but never quantified its actual potential impact. `src/models/recommend_eval.py` closes that gap.
+
+**Important honesty note**: this is a *simulation* of "what would happen if every recommendation were followed exactly," computed from historical data. It is an upper-bound / best-case estimate, not a validated real-world outcome -- there's no behavioral data on whether a real household would actually shift the flagged load, or whether shifting it wouldn't just add to the off-peak hour's own consumption rather than replacing it. Reporting it as a guarantee would be dishonest; reporting it as "the theoretical ceiling if every suggestion were followed" is accurate and still meaningful.
+
+**Real results on the project data** (full test period: 279 days, 6,858.8 kWh total consumption):
+
+| Metric | Value |
+|---|---|
+| Recommendations generated | 11 |
+| Potential savings if all followed | 21.60 kWh (0.31% of total consumption) |
+| Average potential savings | 0.077 kWh/day |
+| Peak-hour consumption (baseline) | 1,316.4 kWh |
+| Potential peak-hour reduction | 1.64% |
+
+**Honest interpretation**: the potential impact is real but modest -- about a third of a percent of total consumption, or roughly a 1.6% reduction in peak-hour load, over a 9-month test period. This is consistent with the engine's intentionally narrow, conservative scope (only flagging genuine 3-sigma anomalies during peak hours with positive excess over the typical baseline -- see `docs/model-comparison.md` -> "Recommendation Engine"). A more aggressive engine (e.g. flagging smaller deviations, or expanding beyond peak hours) would generate more recommendations and a larger simulated savings number, but at the cost of more false positives and less trustworthy, less actionable suggestions -- the current design deliberately trades recall for precision.
+
+### Bug found and fixed during evaluation
+
+Building `recommend_eval.py` surfaced a real correctness bug in `generate_recommendations` (`src/models/recommend.py`): the function filtered on the anomaly's **residual** (`actual - predicted`) being positive, but computed `excess_kw` against a **different** baseline (`actual - typical`, the hour's historical average). These are not the same condition -- a point can have `actual > predicted` (positive residual) while still being `actual < typical` (negative excess), e.g. when the model correctly anticipated an unusually quiet period and actual usage came in slightly above that low forecast but still below the hour's normal average. The old logic would generate a nonsensical recommendation ("reduce your usage") for usage that was never actually above normal.
+
+**Fix**: removed the residual-based filter entirely; `excess_kw > 0` (computed against the typical baseline) is now the sole condition for generating a recommendation, checked immediately after `typical_kw` and `excess_kw` are computed. Regression tests (`tests/test_recommend.py` -> `test_generate_recommendations_excludes_below_typical_despite_positive_residual`) lock this in.
+
+**On the real project data, this bug happened not to change the final numbers** (11 recommendations both before and after the fix, since none of the real anomalies happened to trigger the specific residual-vs-typical mismatch) -- but this was fortunate, not guaranteed, and the fix was necessary regardless: correctness of a user-facing recommendation message shouldn't depend on which specific dataset happens not to trigger a latent bug.
+

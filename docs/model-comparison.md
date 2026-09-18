@@ -8,6 +8,40 @@ This document explains *why* each modeling choice was made, not just *what* was 
 
 After external review from engineers and an electrical engineering professor, three methodological gaps were addressed. This section documents them together since they're implemented as one coherent design, not three unrelated add-ons.
 
+## Model Calibration
+
+The quantile model reports a single coverage number (91.4% against a 90% target). That's useful but limited -- it doesn't show whether calibration holds *uniformly*, or whether the model happens to be well-calibrated at 90% while being off at other confidence levels. `src/models/calibration.py` trains a multi-level quantile model (9 quantile levels, purely for this analysis -- it does not replace the production 90% interval model) and checks empirical vs. nominal coverage at several confidence levels at once.
+
+**Real results on the project data**:
+
+| Confidence level | Nominal coverage | Empirical coverage | Gap |
+|---|---|---|---|
+| 90% | 0.900 | 0.917 | +0.017 |
+| 80% | 0.800 | 0.808 | +0.008 |
+| 50% | 0.500 | 0.503 | +0.003 |
+
+![Calibration plots](assets/calibration.png)
+
+**Interpretation**: the model is well-calibrated across all three levels, with every gap under 2 percentage points. All gaps are *positive*, meaning the intervals are very slightly **conservative** (a touch wider than strictly necessary) rather than overconfident -- the preferable direction to err in for a system whose output might inform real decisions: an interval that occasionally over-promises reliability is more dangerous than one that slightly under-promises it. The gap shrinks as the confidence level drops (from +0.017 at 90% to +0.003 at 50%), which is the expected pattern -- extreme quantiles are estimated from fewer effective data points and are therefore the hardest to calibrate precisely.
+
+The second panel (prediction interval width distribution) shows the intervals aren't a fixed width: the model widens them for harder-to-predict points and narrows them for easier ones, which is what a genuinely useful uncertainty estimate should do (a constant-width interval would carry no per-point information at all).
+
+## Explainability Beyond SHAP: PDP, ICE, and Interactions
+
+SHAP explains each *individual prediction's* breakdown. It doesn't directly answer model-level marginal questions like "as temperature rises across its whole range, what happens to predicted consumption on average?" `src/models/pdp_ice.py` adds three complementary views:
+
+- **PDP (Partial Dependence Plot)**: the model's average predicted response as one feature varies across its range, everything else held at observed values.
+- **ICE (Individual Conditional Expectation)**: the same curve drawn per-instance rather than averaged -- reveals whether a feature's effect is consistent across the dataset or varies substantially depending on the other feature values. A PDP average line can hide strongly heterogeneous effects that ICE exposes immediately.
+- **2D interaction plot**: how two features jointly shape predictions (here: `hour` x `temperature_c`), capturing effects neither feature's individual curve would show.
+
+![PDP and ICE curves](assets/pdp_ice.png)
+
+![Feature interaction](assets/pdp_interaction.png)
+
+Lag features are deliberately excluded from these plots: a PDP for "consumption one hour ago" is a near-tautological upward line that teaches nothing. The interesting question -- and the one SHAP alone didn't answer -- is how *contextual* features (time of day, temperature, day of week) shape the model's behavior.
+
+**Implementation note**: `PartialDependenceDisplay` emits a `FutureWarning` on integer-dtype columns (several calendar features are ints) and will raise a hard error in scikit-learn 1.9. The integer columns are cast to float up front rather than waiting for that to break.
+
 ### Hyperparameter Optimization (`src/models/tune.py`)
 
 Previously, every model (XGBoost, LightGBM, CatBoost, Random Forest) used hardcoded, reasonable-but-unjustified hyperparameters. `tune.py` adds real optimization via Optuna, for any of the 4 model types:

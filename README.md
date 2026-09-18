@@ -34,7 +34,7 @@ Four gradient-boosting/ensemble models (LightGBM, XGBoost, CatBoost, Random Fore
 
 | Model | MAE (kW) | RMSE (kW) |
 |---|---|---|
-| Seasonal Naive | 0.568 | 0.820 |
+| Seasonal Naive | 0.568 | 0.820 | 
 | LightGBM | 0.331 | 0.478 |
 | XGBoost | 0.333 | 0.479 |
 | CatBoost | 0.334 | 0.478 |
@@ -114,7 +114,7 @@ After sharing the project with three external reviewers (two engineers and an el
 - [x] Error analysis by season/time-of-day/weekend/holiday/consumption level, plus a "when does the model fail" write-up
 - [x] Feature ablation study
 - [x] Architecture diagram + recommendation engine savings evaluation
-- [ ] Calibration/reliability plot + PDP/ICE/interaction plots
+- [X] Calibration/reliability plot + PDP/ICE/interaction plots
 
 See [docs/model-comparison.md](docs/model-comparison.md) → "Rigor & Methodology (External Review Round)" for full rationale and results.
 
@@ -163,7 +163,11 @@ python src/models/tune.py catboost 50
 python src/models/tune.py random_forest 50
 
 # Statistical significance test between all trained model pairs
-python src/models/significance.py
+python src/models/significance.
+
+# calibration
+python src/models/calibration.py
+python src/models/pdp_ice.py
 
 # Launch the interactive dashboard
 streamlit run src/dashboard/app.py
